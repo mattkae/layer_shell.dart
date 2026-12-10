@@ -95,7 +95,7 @@ class GtkWidget extends GObject {
     _gtkWidgetDestroy(instance);
   }
 
-  /// Makes this widget its window's focus widget, so key events go to it.
+  /// Makes this widget its window's focus widget.
   void grabFocus() {
     _gtkWidgetGrabFocus(instance);
   }
@@ -104,20 +104,18 @@ class GtkWidget extends GObject {
       symbol: 'gtk_widget_grab_focus')
   external static void _gtkWidgetGrabFocus(ffi.Pointer<ffi.NativeType> widget);
 
-  /// Asks GTK to repaint the whole widget on its next frame.
+  /// Queues a repaint of the widget.
   void queueDraw() {
     _gtkWidgetQueueDraw(instance);
   }
 
-  /// Stops the widget's `GdkWindow` from painting — and so, on Wayland, from
-  /// attaching or committing a buffer — until [thawUpdates]. Calls nest. The
-  /// widget must be realized.
+  /// Stops the widget's `GdkWindow` painting until [thawUpdates]. Needs a
+  /// realized widget.
   void freezeUpdates() {
     _gdkWindowFreezeUpdates(_gtkWidgetGetWindow(instance));
   }
 
-  /// Undoes one [freezeUpdates]; the last one paints whatever was invalidated
-  /// meanwhile.
+  /// Undoes one [freezeUpdates].
   void thawUpdates() {
     _gdkWindowThawUpdates(_gtkWidgetGetWindow(instance));
   }

@@ -235,35 +235,13 @@ class ExtendedWindowingOwnerLinux extends WindowingOwnerLinux {
 
 /// A Flutter window backed by a `zwlr_layer_surface_v1`.
 ///
-/// **The surface is shown once it is sized and drawn, and not before.** Two
-/// things have to happen first, in this order:
+/// The window is mapped in a microtask after the constructor, so settings made
+/// in the same synchronous stretch are part of the first commit and the first
+/// configure carries the final size. It is not shown until the view's first
+/// frame (or [firstFrameTimeout]).
 ///
-///  1. *The compositor gives it a size.* A layer surface's size comes from the
-///     compositor's first `configure`, which answers the surface's first
-///     commit — so that commit has to carry everything the client wants. The
-///     constructor therefore does not map the window: it maps it in a
-///     microtask, so whatever the caller sets in the same synchronous stretch
-///     (an exclusive zone, margins, anchors) is part of the first commit, and
-///     the first size the compositor sends is the final one.
-///  2. *Flutter draws a frame at that size.* The view is attached only once
-///     the size has arrived, so the engine's first frame is already the right
-///     size; and until that frame has been presented, the window's own paints
-///     are held back, so no buffer is attached and the compositor shows
-///     nothing — no empty surface, and no exclusive zone moving other windows
-///     aside for a panel that is not drawn yet. The window's first buffer and
-///     Flutter's first frame then reach the screen in one commit. If no frame
-///     comes within [firstFrameTimeout] the window is shown regardless, so a
-///     view that never draws still appears.
-///
-/// Every layer-shell property except the namespace can also be changed later.
-/// gtk-layer-shell only *queues* a change made after the surface is mapped,
-/// until the window's own surface is next committed — which happens only when
-/// GTK paints it, and Flutter draws into a subsurface of its own, so that can
-/// be never. So once the surface is mapped every setter schedules a commit
-/// itself: one, in a microtask, for all the changes made in the same
-/// synchronous stretch, so a sequence of them reaches the compositor together
-/// and none of the states in between is ever shown. Call [tryForceCommit] to
-/// send what is queued at once instead.
+/// After mapping, each setter schedules one commit per synchronous stretch;
+/// call [tryForceCommit] to send sooner.
 ///
 /// The getters here read gtk-layer-shell's client-side record of what was
 /// requested, not what the compositor has acknowledged. A compositor is free to
@@ -397,41 +375,29 @@ class LayershellWindowController extends WindowController
 
     _viewMonitor = FlViewMonitor(_view, onFirstFrame: _onFirstFrame);
 
-    // Mapped once the caller has finished setting the surface up, so its first
-    // commit carries all of it — see the class documentation.
     scheduleMicrotask(_map);
   }
 
-  /// How long a new surface waits for its view's first frame before it is
-  /// shown anyway.
+  /// How long to wait for the first frame before showing the window anyway.
   static const Duration firstFrameTimeout = Duration(seconds: 1);
 
-  /// Maps the window and attaches the view, holding the window's paints back
-  /// until the view has drawn.
   void _map() {
     if (_destroyed) return;
 
-    // Frozen before the map, so nothing GTK paints — an empty, transparent
-    // window — is attached or committed until Flutter's first frame is there
-    // to go with it. The map itself is not a paint: gtk-layer-shell's initial
-    // commit carries no buffer, and only asks the compositor for a size.
+    // Hold back GTK's paints until the first frame; the map's initial commit
+    // carries no buffer.
     if (!_firstFrameSeen) {
       _window.freezeUpdates();
       _frozen = true;
     }
 
-    // gtk-layer-shell blocks in its map handler until the compositor's first
-    // `configure` arrives, so the window has its final size when this returns.
+    // Blocks until the compositor's first configure.
     _window.present();
     _mapped = true;
 
-    // Attached now, the view is allocated at that size, and the engine's first
-    // frame is rendered at it.
     _view.show();
     _window.add(_view);
-    // GTK picks a window's initial focus widget only while showing it, and
-    // the window was shown empty, so the view has to take the focus itself —
-    // or every key event goes to the window and none reaches Flutter.
+    // GTK assigns initial focus only on show, when the window was empty.
     _view.grabFocus();
 
     if (_frozen) {
@@ -444,8 +410,6 @@ class LayershellWindowController extends WindowController
     _reveal();
   }
 
-  /// Lets the window paint and commit again: its first buffer goes out with
-  /// the frame the view has presented.
   void _reveal() {
     _revealTimer?.cancel();
     _revealTimer = null;
@@ -462,31 +426,15 @@ class LayershellWindowController extends WindowController
   late final FlWindowMonitor _windowMonitor;
   bool _destroyed = false;
 
-  /// Whether [_map] has run: the compositor knows about the surface, so a
-  /// change to it has to be committed to reach it.
   bool _mapped = false;
-
-  /// Whether the window's paints are being held back for the first frame.
   bool _frozen = false;
-
-  /// Whether the view has presented a frame.
   bool _firstFrameSeen = false;
-
-  /// Shows the window if the first frame is too long coming.
   Timer? _revealTimer;
-
-  /// Whether a commit is already scheduled for the changes made so far.
   bool _commitScheduled = false;
 
-  /// Sends the layer-shell state the setters have queued, once the code that
-  /// set it has finished — see the class documentation.
-  ///
-  /// A microtask rather than a commit per call, because a compositor acts on
-  /// each commit: releasing an anchor and taking it back (to make it drop a
-  /// size it remembers) must arrive as one, or the surface is shown
-  /// unanchored for a frame.
+  /// One commit per synchronous stretch, so a sequence of changes arrives
+  /// together.
   void _scheduleCommit() {
-    // Before the map every setting is part of the first commit anyway.
     if (!_mapped || _commitScheduled) return;
     _commitScheduled = true;
     scheduleMicrotask(() {
@@ -571,11 +519,8 @@ class LayershellWindowController extends WindowController
 
   /// Pushes queued layer-shell state to the compositor now.
   ///
-  /// The setters already schedule a commit for the end of the code that calls
-  /// them, so this is only needed where the change has to reach the compositor
-  /// before that — ahead of something else sent in the same stretch. Before
-  /// the surface is mapped it does nothing: everything set by then is part of
-  /// the first commit.
+  /// Setters already schedule a commit; this sends it sooner. Does nothing
+  /// before the surface is mapped.
   ///
   /// Returns false when the loaded gtk-layer-shell predates 0.9 and has no
   /// `gtk_layer_try_force_commit`; the change then rides the next frame.
@@ -782,8 +727,7 @@ class LayershellWindowController extends WindowController
   /// bypasses gtk-layer-shell's cached state, so the getters on this class will
   /// not reflect anything sent that way.
   ///
-  /// The proxy exists only once the surface is mapped, which is in a microtask
-  /// after the constructor; before that this is `nullptr`.
+  /// `nullptr` until the surface is mapped.
   ffi.Pointer<ffi.NativeType> get zwlrLayerSurfaceHandle {
     if (_destroyed) {
       throw StateError('Window has been destroyed.');
@@ -791,8 +735,7 @@ class LayershellWindowController extends WindowController
     return _window.layerGetZwlrLayerSurfaceV1();
   }
 
-  /// Presents the window. Before the surface is mapped this does nothing: the
-  /// map presents it, once the caller's setup is part of the first commit.
+  /// Does nothing before the surface is mapped.
   @override
   void activate() {
     if (!_mapped || _destroyed) return;
