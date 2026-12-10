@@ -168,15 +168,10 @@ Every layer-shell property except the namespace can be changed at runtime:
 | `setRespectClose()` / `respectClose` | whether a `closed` event is forwarded to GTK (needs gtk-layer-shell 0.10) |
 | `destroy()` / `isDestroyed` | `destroy` |
 
-A new surface is mapped in a microtask after the constructor returns, so
-everything set on it in the same synchronous stretch is part of its first
-commit, and the first size the compositor gives it is the final one. It is not
-shown until Flutter has drawn a frame at that size.
-
-After that, each setter commits for itself: every change made in the same
-synchronous stretch reaches the compositor in one commit, at the end of it, so a
-sequence of changes is never shown half-applied. Call `tryForceCommit()` only to
-send what is queued before that:
+A new surface is mapped after the constructor returns, so settings made right
+away are part of its first commit; it is shown once Flutter has drawn a frame.
+Later changes are committed together at the end of the synchronous code that
+makes them; `tryForceCommit()` sends them sooner:
 
 ```dart
 panel.setLayer(LayerShellLayer.overlay);   // sent once this code returns
