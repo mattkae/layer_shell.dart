@@ -1,12 +1,7 @@
-## Unreleased
+## 0.4.1
 
 - **Fixed:** a `LayershellWindowController` was shown before the compositor
-  had sent its size. The window was presented on the view's first frame, which
-  Flutter rendered at the pre-`configure` size, so that frame was briefly shown
-  stretched or cropped until a correctly sized one replaced it. The window is
-  now mapped first — gtk-layer-shell waits there for the initial `configure` —
-  and the view is attached afterwards, so Flutter's first frame is rendered at
-  the final size.
+  had sized it, so its first frame briefly appeared at the wrong size.
 
 ## 0.4.0
 
