@@ -429,6 +429,10 @@ class LayershellWindowController extends WindowController
     // frame is rendered at it.
     _view.show();
     _window.add(_view);
+    // GTK picks a window's initial focus widget only while showing it, and
+    // the window was shown empty, so the view has to take the focus itself —
+    // or every key event goes to the window and none reaches Flutter.
+    _view.grabFocus();
 
     if (_frozen) {
       _revealTimer = Timer(firstFrameTimeout, _reveal);

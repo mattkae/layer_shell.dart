@@ -95,6 +95,15 @@ class GtkWidget extends GObject {
     _gtkWidgetDestroy(instance);
   }
 
+  /// Makes this widget its window's focus widget, so key events go to it.
+  void grabFocus() {
+    _gtkWidgetGrabFocus(instance);
+  }
+
+  @ffi.Native<ffi.Void Function(ffi.Pointer<ffi.NativeType>)>(
+      symbol: 'gtk_widget_grab_focus')
+  external static void _gtkWidgetGrabFocus(ffi.Pointer<ffi.NativeType> widget);
+
   /// Asks GTK to repaint the whole widget on its next frame.
   void queueDraw() {
     _gtkWidgetQueueDraw(instance);

@@ -1,5 +1,9 @@
 ## 0.4.2
 
+- **Fixed:** a surface that takes the keyboard received no key events. 0.4.1
+  showed the window before adding the view to it, and GTK picks a window's
+  initial focus widget only while showing it, so the view never had focus. It
+  now takes the focus as it is added.
 - **Fixed:** a surface's first frame is again drawn at its final size, and
   nothing is shown until it is. 0.4.1 mapped the surface inside the
   constructor, so the compositor's first `configure` answered the surface as
