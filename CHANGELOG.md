@@ -1,3 +1,25 @@
+## 0.4.2
+
+- **Fixed:** a surface's first frame is again drawn at its final size, and
+  nothing is shown until it is. 0.4.1 mapped the surface inside the
+  constructor, so the compositor's first `configure` answered the surface as
+  the constructor left it: anything the caller set next — an exclusive zone of
+  -1 to reach under the panels, margins — came afterwards, and was only queued,
+  waiting for a commit that a window Flutter draws into a subsurface of may
+  never make. A full-screen wallpaper stayed in the gap between the panels.
+  The window was also shown before Flutter had drawn anything in it.
+  - The constructor now maps the window in a microtask, so whatever is set in
+    the same synchronous stretch is part of the first commit, and the first
+    size the compositor sends is the final one. The view is attached once that
+    size has arrived.
+  - The window's paints are held back until the view's first frame has been
+    presented (or `LayershellWindowController.firstFrameTimeout` has passed),
+    so its first buffer and Flutter's first frame reach the screen together.
+  - Once mapped, each setter schedules a commit: one, in a microtask, for every
+    change made in the same synchronous stretch, so a sequence of changes still
+    arrives together. `tryForceCommit()` is only needed to send them sooner,
+    and does nothing before the surface is mapped.
+
 ## 0.4.1
 
 - **Fixed:** a `LayershellWindowController` was shown before the compositor

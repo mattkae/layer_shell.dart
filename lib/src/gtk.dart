@@ -95,6 +95,44 @@ class GtkWidget extends GObject {
     _gtkWidgetDestroy(instance);
   }
 
+  /// Asks GTK to repaint the whole widget on its next frame.
+  void queueDraw() {
+    _gtkWidgetQueueDraw(instance);
+  }
+
+  /// Stops the widget's `GdkWindow` from painting — and so, on Wayland, from
+  /// attaching or committing a buffer — until [thawUpdates]. Calls nest. The
+  /// widget must be realized.
+  void freezeUpdates() {
+    _gdkWindowFreezeUpdates(_gtkWidgetGetWindow(instance));
+  }
+
+  /// Undoes one [freezeUpdates]; the last one paints whatever was invalidated
+  /// meanwhile.
+  void thawUpdates() {
+    _gdkWindowThawUpdates(_gtkWidgetGetWindow(instance));
+  }
+
+  @ffi.Native<ffi.Void Function(ffi.Pointer<ffi.NativeType>)>(
+      symbol: 'gtk_widget_queue_draw')
+  external static void _gtkWidgetQueueDraw(ffi.Pointer<ffi.NativeType> widget);
+
+  @ffi.Native<
+      ffi.Pointer<ffi.NativeType> Function(
+          ffi.Pointer<ffi.NativeType>)>(symbol: 'gtk_widget_get_window')
+  external static ffi.Pointer<ffi.NativeType> _gtkWidgetGetWindow(
+      ffi.Pointer<ffi.NativeType> widget);
+
+  @ffi.Native<ffi.Void Function(ffi.Pointer<ffi.NativeType>)>(
+      symbol: 'gdk_window_freeze_updates')
+  external static void _gdkWindowFreezeUpdates(
+      ffi.Pointer<ffi.NativeType> window);
+
+  @ffi.Native<ffi.Void Function(ffi.Pointer<ffi.NativeType>)>(
+      symbol: 'gdk_window_thaw_updates')
+  external static void _gdkWindowThawUpdates(
+      ffi.Pointer<ffi.NativeType> window);
+
   @ffi.Native<ffi.Void Function(ffi.Pointer<ffi.NativeType>)>(
       symbol: 'gtk_widget_realize')
   external static void _gtkWidgetRealize(ffi.Pointer<ffi.NativeType> widget);
