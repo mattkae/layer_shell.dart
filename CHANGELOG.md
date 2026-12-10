@@ -1,3 +1,16 @@
+## 0.4.2
+
+- **Fixed:** a layer-shell property set after the constructor — an exclusive
+  zone, a margin, an anchor, the layer, the keyboard mode — could stay unsent
+  for good. 0.4.1 maps the surface inside the constructor, so every such
+  setting lands on a mapped surface, where gtk-layer-shell only queues it until
+  the window's own surface is next committed; Flutter draws into a subsurface,
+  so that commit may never come. A full-screen surface given an exclusive zone
+  of -1 was left in the gap between the panels. Each setter now schedules a
+  commit: one, in a microtask, for every change made in the same synchronous
+  stretch, so a sequence of changes still reaches the compositor together.
+  `tryForceCommit()` is only needed to send them sooner.
+
 ## 0.4.1
 
 - **Fixed:** a `LayershellWindowController` was shown before the compositor

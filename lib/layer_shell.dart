@@ -14,6 +14,7 @@
 // ignore_for_file: invalid_use_of_internal_member
 // ignore_for_file: invalid_export_of_internal_element
 
+import 'dart:async' show scheduleMicrotask;
 import 'dart:ffi' as ffi;
 import 'dart:ui' show Display, FlutterView;
 import 'package:flutter/widgets.dart';
@@ -235,9 +236,14 @@ class ExtendedWindowingOwnerLinux extends WindowingOwnerLinux {
 /// A Flutter window backed by a `zwlr_layer_surface_v1`.
 ///
 /// Every layer-shell property except the namespace can be changed after the
-/// surface is mapped. Such a change only *queues* a resize, so one that does
-/// not itself cause a repaint may sit unsent until the next GTK frame; call
-/// [tryForceCommit] to push it immediately.
+/// surface is mapped — and the surface is mapped by the time the constructor
+/// returns. gtk-layer-shell only *queues* such a change until the window's own
+/// surface is next committed, which happens only when GTK paints it; Flutter
+/// draws into a subsurface of its own, so that can be never. So every setter
+/// here schedules a commit itself: one, in a microtask, for all the changes
+/// made in the same synchronous stretch, so a sequence of them reaches the
+/// compositor together and none of the states in between is ever shown. Call
+/// [tryForceCommit] to send what is queued at once instead.
 ///
 /// The getters here read gtk-layer-shell's client-side record of what was
 /// requested, not what the compositor has acknowledged. A compositor is free to
@@ -385,6 +391,26 @@ class LayershellWindowController extends WindowController
   late final FlWindowMonitor _windowMonitor;
   bool _destroyed = false;
 
+  /// Whether a commit is already scheduled for the changes made so far.
+  bool _commitScheduled = false;
+
+  /// Sends the layer-shell state the setters have queued, once the code that
+  /// set it has finished — see the class documentation.
+  ///
+  /// A microtask rather than a commit per call, because a compositor acts on
+  /// each commit: releasing an anchor and taking it back (to make it drop a
+  /// size it remembers) must arrive as one, or the surface is shown
+  /// unanchored for a frame.
+  void _scheduleCommit() {
+    if (_commitScheduled) return;
+    _commitScheduled = true;
+    scheduleMicrotask(() {
+      _commitScheduled = false;
+      if (_destroyed) return;
+      tryForceCommit();
+    });
+  }
+
   @override
   Size get contentSize => _window.getSize();
 
@@ -420,6 +446,7 @@ class LayershellWindowController extends WindowController
       throw StateError('Window has been destroyed.');
     }
     _window.layerSetMargin(edge, margin);
+    _scheduleCommit();
   }
 
   /// Returns the margin currently set for [edge].
@@ -441,6 +468,7 @@ class LayershellWindowController extends WindowController
       throw StateError('Window has been destroyed.');
     }
     _window.layerSetExclusiveZone(zone);
+    _scheduleCommit();
   }
 
   /// Returns the exclusive zone currently set, whether manually or
@@ -452,11 +480,11 @@ class LayershellWindowController extends WindowController
     return _window.layerGetExclusiveZone();
   }
 
-  /// Pushes queued layer-shell state to the compositor without waiting for the
-  /// next GTK frame.
+  /// Pushes queued layer-shell state to the compositor now.
   ///
-  /// A property set after the surface is mapped only queues a resize, so a
-  /// change that does not itself cause a repaint may otherwise sit unsent.
+  /// The setters already schedule a commit for the end of the code that calls
+  /// them, so this is only needed where the change has to reach the compositor
+  /// before that — ahead of something else sent in the same stretch.
   ///
   /// Returns false when the loaded gtk-layer-shell predates 0.9 and has no
   /// `gtk_layer_try_force_commit`; the change then rides the next frame.
@@ -488,6 +516,7 @@ class LayershellWindowController extends WindowController
       throw StateError('Window has been destroyed.');
     }
     _window.layerSetLayer(newLayer);
+    _scheduleCommit();
   }
 
   /// The layer this surface is currently on.
@@ -510,6 +539,7 @@ class LayershellWindowController extends WindowController
       throw StateError('Window has been destroyed.');
     }
     _window.layerSetAnchor(edge, anchorToEdge);
+    _scheduleCommit();
   }
 
   /// Whether this surface is anchored to [edge].
@@ -531,6 +561,7 @@ class LayershellWindowController extends WindowController
     for (final edge in LayerShellEdge.values) {
       _window.layerSetAnchor(edge, edges.contains(edge));
     }
+    _scheduleCommit();
   }
 
   /// Sets how this surface takes keyboard focus.
@@ -543,6 +574,7 @@ class LayershellWindowController extends WindowController
       throw StateError('Window has been destroyed.');
     }
     _window.layerSetKeyboardMode(mode);
+    _scheduleCommit();
   }
 
   /// The keyboard mode currently set.
@@ -595,6 +627,7 @@ class LayershellWindowController extends WindowController
       throw StateError('Window has been destroyed.');
     }
     _window.layerAutoExclusiveZoneEnable();
+    _scheduleCommit();
   }
 
   /// Whether the exclusive zone is being derived automatically.

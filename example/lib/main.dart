@@ -376,14 +376,11 @@ class _PanelBodyState extends State<_PanelBody> {
   /// Moves this panel between the top and overlay layers.
   ///
   /// Every layer-shell property except the namespace can be changed after the
-  /// surface is mapped. The change only queues a resize though, and flipping
-  /// the layer does not repaint anything by itself, so `tryForceCommit()` is
-  /// what actually gets it to the compositor before the next frame.
+  /// surface is mapped, and the setter commits the change itself.
   void _toggleLayer() {
     widget.panel.setLayer(widget.panel.layer == LayerShellLayer.top
         ? LayerShellLayer.overlay
         : LayerShellLayer.top);
-    widget.panel.tryForceCommit();
     setState(() {});
   }
 
@@ -398,7 +395,6 @@ class _PanelBodyState extends State<_PanelBody> {
       LayerShellEdge.top,
       LayerShellEdge.bottom,
     ]);
-    widget.leftPanel.tryForceCommit();
     setState(() {});
   }
 
