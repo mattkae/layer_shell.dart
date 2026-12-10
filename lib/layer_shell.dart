@@ -359,22 +359,22 @@ class LayershellWindowController extends WindowController
     _window.setSizeRequest(width ?? -1, height ?? -1);
     _window.setDefaultSize(width ?? -1, height ?? -1);
     _window.setAppPaintable(true);
-    // Force creation as Flutter will try and render to it immediately.
     _window.realize();
 
     final engine = FlEngine.current();
     _view = FlView(engine);
     _view.setBackgroundColor('#00000000');
-    _viewMonitor = FlViewMonitor(
-      _view,
-      onFirstFrame: () {
-        _window.present();
-      },
-    );
     final int viewId = _view.getId();
     rootView = WidgetsBinding.instance.platformDispatcher.views.firstWhere(
       (FlutterView view) => view.viewId == viewId,
     );
+
+    // A layer surface's size comes from the compositor's first `configure`,
+    // which only arrives once it is mapped. Map before attaching the view:
+    // gtk-layer-shell blocks in its map handler until that `configure` arrives.
+    _window.present();
+
+    // Attached now, the view's first frame is rendered at the final size.
     _view.show();
     _window.add(_view);
   }
@@ -382,7 +382,6 @@ class LayershellWindowController extends WindowController
   final ExtendedWindowingOwnerLinux _owner;
   final GtkWindow _window;
   late final FlView _view;
-  late final FlViewMonitor _viewMonitor;
   late final FlWindowMonitor _windowMonitor;
   bool _destroyed = false;
 
@@ -392,8 +391,6 @@ class LayershellWindowController extends WindowController
   @override
   void destroy() {
     if (_destroyed) return;
-    _viewMonitor.close();
-    _viewMonitor.unref();
     _window.destroy();
     _windowMonitor.close();
     _windowMonitor.unref();

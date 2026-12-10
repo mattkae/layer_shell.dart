@@ -1,3 +1,8 @@
+## 0.4.1
+
+- **Fixed:** a `LayershellWindowController` was shown before the compositor
+  had sized it, so its first frame briefly appeared at the wrong size.
+
 ## 0.4.0
 
 - **Breaking:** `LayerShellWindow` is removed. Flutter `master` replaced its
