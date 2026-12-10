@@ -359,22 +359,36 @@ class LayershellWindowController extends WindowController
     _window.setSizeRequest(width ?? -1, height ?? -1);
     _window.setDefaultSize(width ?? -1, height ?? -1);
     _window.setAppPaintable(true);
-    // Force creation as Flutter will try and render to it immediately.
     _window.realize();
 
     final engine = FlEngine.current();
     _view = FlView(engine);
     _view.setBackgroundColor('#00000000');
-    _viewMonitor = FlViewMonitor(
-      _view,
-      onFirstFrame: () {
-        _window.present();
-      },
-    );
     final int viewId = _view.getId();
     rootView = WidgetsBinding.instance.platformDispatcher.views.firstWhere(
       (FlutterView view) => view.viewId == viewId,
     );
+
+    // Unlike an xdg toplevel, a layer surface does not choose its own size:
+    // along every axis it is stretched on, the size is whatever the
+    // compositor's first `configure` says, and that only arrives once the
+    // surface has been mapped. The SDK's controllers present a window on the
+    // view's first frame, but here that frame would be rendered at the
+    // pre-configure size and shown until a correctly sized one replaced it.
+    //
+    // So map the window before the view is attached. gtk-layer-shell's map
+    // handler commits the empty surface and blocks on a Wayland roundtrip until
+    // the initial `configure` has been received and applied as the window's
+    // size, so by the time present() returns the final size is known. Nothing
+    // is drawn yet: no buffer has been attached, and GTK does not paint until
+    // control returns to the main loop.
+    _window.present();
+
+    // Attaching the view now means it is first allocated — and Flutter first
+    // renders — at the configured size, so there is no stale frame to show.
+    // On Wayland the view also blocks GTK (up to a timeout) on each new
+    // allocation until Flutter has a frame of that size, so the surface's
+    // first buffer carries that frame rather than an empty window.
     _view.show();
     _window.add(_view);
   }
@@ -382,7 +396,6 @@ class LayershellWindowController extends WindowController
   final ExtendedWindowingOwnerLinux _owner;
   final GtkWindow _window;
   late final FlView _view;
-  late final FlViewMonitor _viewMonitor;
   late final FlWindowMonitor _windowMonitor;
   bool _destroyed = false;
 
@@ -392,8 +405,6 @@ class LayershellWindowController extends WindowController
   @override
   void destroy() {
     if (_destroyed) return;
-    _viewMonitor.close();
-    _viewMonitor.unref();
     _window.destroy();
     _windowMonitor.close();
     _windowMonitor.unref();
