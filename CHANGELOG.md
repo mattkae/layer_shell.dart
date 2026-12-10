@@ -1,3 +1,14 @@
+## 0.4.2
+
+- **Fixed:** settings made right after the constructor (e.g. an exclusive zone
+  of -1) could stay unsent. The window is now mapped in a microtask, so they
+  are part of the first commit and the first configure has the final size.
+- **Fixed:** the window was shown before Flutter drew anything. It is now held
+  back until the view's first frame (or `firstFrameTimeout`).
+- **Fixed:** a surface that takes the keyboard received no key events. The view
+  now takes the focus.
+- Setters commit by themselves after the map, once per synchronous stretch.
+
 ## 0.4.1
 
 - **Fixed:** a `LayershellWindowController` was shown before the compositor

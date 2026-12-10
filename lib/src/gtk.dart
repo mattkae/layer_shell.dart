@@ -95,6 +95,51 @@ class GtkWidget extends GObject {
     _gtkWidgetDestroy(instance);
   }
 
+  /// Makes this widget its window's focus widget.
+  void grabFocus() {
+    _gtkWidgetGrabFocus(instance);
+  }
+
+  @ffi.Native<ffi.Void Function(ffi.Pointer<ffi.NativeType>)>(
+      symbol: 'gtk_widget_grab_focus')
+  external static void _gtkWidgetGrabFocus(ffi.Pointer<ffi.NativeType> widget);
+
+  /// Queues a repaint of the widget.
+  void queueDraw() {
+    _gtkWidgetQueueDraw(instance);
+  }
+
+  /// Stops the widget's `GdkWindow` painting until [thawUpdates]. Needs a
+  /// realized widget.
+  void freezeUpdates() {
+    _gdkWindowFreezeUpdates(_gtkWidgetGetWindow(instance));
+  }
+
+  /// Undoes one [freezeUpdates].
+  void thawUpdates() {
+    _gdkWindowThawUpdates(_gtkWidgetGetWindow(instance));
+  }
+
+  @ffi.Native<ffi.Void Function(ffi.Pointer<ffi.NativeType>)>(
+      symbol: 'gtk_widget_queue_draw')
+  external static void _gtkWidgetQueueDraw(ffi.Pointer<ffi.NativeType> widget);
+
+  @ffi.Native<
+      ffi.Pointer<ffi.NativeType> Function(
+          ffi.Pointer<ffi.NativeType>)>(symbol: 'gtk_widget_get_window')
+  external static ffi.Pointer<ffi.NativeType> _gtkWidgetGetWindow(
+      ffi.Pointer<ffi.NativeType> widget);
+
+  @ffi.Native<ffi.Void Function(ffi.Pointer<ffi.NativeType>)>(
+      symbol: 'gdk_window_freeze_updates')
+  external static void _gdkWindowFreezeUpdates(
+      ffi.Pointer<ffi.NativeType> window);
+
+  @ffi.Native<ffi.Void Function(ffi.Pointer<ffi.NativeType>)>(
+      symbol: 'gdk_window_thaw_updates')
+  external static void _gdkWindowThawUpdates(
+      ffi.Pointer<ffi.NativeType> window);
+
   @ffi.Native<ffi.Void Function(ffi.Pointer<ffi.NativeType>)>(
       symbol: 'gtk_widget_realize')
   external static void _gtkWidgetRealize(ffi.Pointer<ffi.NativeType> widget);

@@ -14,6 +14,7 @@
 // ignore_for_file: invalid_use_of_internal_member
 // ignore_for_file: invalid_export_of_internal_element
 
+import 'dart:async' show Timer, scheduleMicrotask;
 import 'dart:ffi' as ffi;
 import 'dart:ui' show Display, FlutterView;
 import 'package:flutter/widgets.dart';
@@ -234,10 +235,13 @@ class ExtendedWindowingOwnerLinux extends WindowingOwnerLinux {
 
 /// A Flutter window backed by a `zwlr_layer_surface_v1`.
 ///
-/// Every layer-shell property except the namespace can be changed after the
-/// surface is mapped. Such a change only *queues* a resize, so one that does
-/// not itself cause a repaint may sit unsent until the next GTK frame; call
-/// [tryForceCommit] to push it immediately.
+/// The window is mapped in a microtask after the constructor, so settings made
+/// in the same synchronous stretch are part of the first commit and the first
+/// configure carries the final size. It is not shown until the view's first
+/// frame (or [firstFrameTimeout]).
+///
+/// After mapping, each setter schedules one commit per synchronous stretch;
+/// call [tryForceCommit] to send sooner.
 ///
 /// The getters here read gtk-layer-shell's client-side record of what was
 /// requested, not what the compositor has acknowledged. A compositor is free to
@@ -369,21 +373,76 @@ class LayershellWindowController extends WindowController
       (FlutterView view) => view.viewId == viewId,
     );
 
-    // A layer surface's size comes from the compositor's first `configure`,
-    // which only arrives once it is mapped. Map before attaching the view:
-    // gtk-layer-shell blocks in its map handler until that `configure` arrives.
-    _window.present();
+    _viewMonitor = FlViewMonitor(_view, onFirstFrame: _onFirstFrame);
 
-    // Attached now, the view's first frame is rendered at the final size.
+    scheduleMicrotask(_map);
+  }
+
+  /// How long to wait for the first frame before showing the window anyway.
+  static const Duration firstFrameTimeout = Duration(seconds: 1);
+
+  void _map() {
+    if (_destroyed) return;
+
+    // Hold back GTK's paints until the first frame; the map's initial commit
+    // carries no buffer.
+    if (!_firstFrameSeen) {
+      _window.freezeUpdates();
+      _frozen = true;
+    }
+
+    // Blocks until the compositor's first configure.
+    _window.present();
+    _mapped = true;
+
     _view.show();
     _window.add(_view);
+    // GTK assigns initial focus only on show, when the window was empty.
+    _view.grabFocus();
+
+    if (_frozen) {
+      _revealTimer = Timer(firstFrameTimeout, _reveal);
+    }
+  }
+
+  void _onFirstFrame() {
+    _firstFrameSeen = true;
+    _reveal();
+  }
+
+  void _reveal() {
+    _revealTimer?.cancel();
+    _revealTimer = null;
+    if (!_frozen || _destroyed) return;
+    _frozen = false;
+    _window.thawUpdates();
+    _window.queueDraw();
   }
 
   final ExtendedWindowingOwnerLinux _owner;
   final GtkWindow _window;
   late final FlView _view;
+  late final FlViewMonitor _viewMonitor;
   late final FlWindowMonitor _windowMonitor;
   bool _destroyed = false;
+
+  bool _mapped = false;
+  bool _frozen = false;
+  bool _firstFrameSeen = false;
+  Timer? _revealTimer;
+  bool _commitScheduled = false;
+
+  /// One commit per synchronous stretch, so a sequence of changes arrives
+  /// together.
+  void _scheduleCommit() {
+    if (!_mapped || _commitScheduled) return;
+    _commitScheduled = true;
+    scheduleMicrotask(() {
+      _commitScheduled = false;
+      if (_destroyed) return;
+      tryForceCommit();
+    });
+  }
 
   @override
   Size get contentSize => _window.getSize();
@@ -391,6 +450,10 @@ class LayershellWindowController extends WindowController
   @override
   void destroy() {
     if (_destroyed) return;
+    _revealTimer?.cancel();
+    _revealTimer = null;
+    _viewMonitor.close();
+    _viewMonitor.unref();
     _window.destroy();
     _windowMonitor.close();
     _windowMonitor.unref();
@@ -420,6 +483,7 @@ class LayershellWindowController extends WindowController
       throw StateError('Window has been destroyed.');
     }
     _window.layerSetMargin(edge, margin);
+    _scheduleCommit();
   }
 
   /// Returns the margin currently set for [edge].
@@ -441,6 +505,7 @@ class LayershellWindowController extends WindowController
       throw StateError('Window has been destroyed.');
     }
     _window.layerSetExclusiveZone(zone);
+    _scheduleCommit();
   }
 
   /// Returns the exclusive zone currently set, whether manually or
@@ -452,11 +517,10 @@ class LayershellWindowController extends WindowController
     return _window.layerGetExclusiveZone();
   }
 
-  /// Pushes queued layer-shell state to the compositor without waiting for the
-  /// next GTK frame.
+  /// Pushes queued layer-shell state to the compositor now.
   ///
-  /// A property set after the surface is mapped only queues a resize, so a
-  /// change that does not itself cause a repaint may otherwise sit unsent.
+  /// Setters already schedule a commit; this sends it sooner. Does nothing
+  /// before the surface is mapped.
   ///
   /// Returns false when the loaded gtk-layer-shell predates 0.9 and has no
   /// `gtk_layer_try_force_commit`; the change then rides the next frame.
@@ -464,6 +528,7 @@ class LayershellWindowController extends WindowController
     if (_destroyed) {
       throw StateError('Window has been destroyed.');
     }
+    if (!_mapped) return true;
     try {
       _window.layerTryForceCommit();
       return true;
@@ -488,6 +553,7 @@ class LayershellWindowController extends WindowController
       throw StateError('Window has been destroyed.');
     }
     _window.layerSetLayer(newLayer);
+    _scheduleCommit();
   }
 
   /// The layer this surface is currently on.
@@ -510,6 +576,7 @@ class LayershellWindowController extends WindowController
       throw StateError('Window has been destroyed.');
     }
     _window.layerSetAnchor(edge, anchorToEdge);
+    _scheduleCommit();
   }
 
   /// Whether this surface is anchored to [edge].
@@ -531,6 +598,7 @@ class LayershellWindowController extends WindowController
     for (final edge in LayerShellEdge.values) {
       _window.layerSetAnchor(edge, edges.contains(edge));
     }
+    _scheduleCommit();
   }
 
   /// Sets how this surface takes keyboard focus.
@@ -543,6 +611,7 @@ class LayershellWindowController extends WindowController
       throw StateError('Window has been destroyed.');
     }
     _window.layerSetKeyboardMode(mode);
+    _scheduleCommit();
   }
 
   /// The keyboard mode currently set.
@@ -595,6 +664,7 @@ class LayershellWindowController extends WindowController
       throw StateError('Window has been destroyed.');
     }
     _window.layerAutoExclusiveZoneEnable();
+    _scheduleCommit();
   }
 
   /// Whether the exclusive zone is being derived automatically.
@@ -656,6 +726,8 @@ class LayershellWindowController extends WindowController
   /// `set_exclusive_edge` (protocol version 5). Marshalling on this proxy
   /// bypasses gtk-layer-shell's cached state, so the getters on this class will
   /// not reflect anything sent that way.
+  ///
+  /// `nullptr` until the surface is mapped.
   ffi.Pointer<ffi.NativeType> get zwlrLayerSurfaceHandle {
     if (_destroyed) {
       throw StateError('Window has been destroyed.');
@@ -663,8 +735,12 @@ class LayershellWindowController extends WindowController
     return _window.layerGetZwlrLayerSurfaceV1();
   }
 
+  /// Does nothing before the surface is mapped.
   @override
-  void activate() => _window.present();
+  void activate() {
+    if (!_mapped || _destroyed) return;
+    _window.present();
+  }
 
   @override
   bool get isDestroyed => _destroyed;
